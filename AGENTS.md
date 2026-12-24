@@ -78,7 +78,7 @@ MONARCH_FORCE_LOGIN=true uv run python server.py
 - **Session expired:** Delete `~/.monarch-mcp/session.pickle` or run with `MONARCH_FORCE_LOGIN=true`.
 - **JSON parse errors:** All stdout is suppressed with `contextlib.redirect_stdout()` to protect JSON-RPC framing.
 - **MCP protocol compliance:** Logging and warnings are routed strictly to `stderr`; third-party library output is suppressed.
-- **AsyncIO errors:** Server uses `run_stdio_async()` in async context.
+- **AsyncIO errors:** POSIX pipes and terminals use cancellable stdin with SDK framing. Windows and regular files use `run_stdio_async()`.
 - **SSL warnings:** Suppressed from `gql.transport.aiohttp` to prevent stdout contamination.
 - **Date serialization errors:** `build_date_filter()` returns ISO strings for JSON safety.
 - **Broken pipe errors:** Server implements graceful shutdown and I/O error recovery.
@@ -279,7 +279,7 @@ Update this file when:
 ## Status, Metrics & Implementation Roadmap
 
 ### Production Quality Metrics
-- **Tests:** 631 passing offline tests, including 129 correctness regression cases; 11 live-account tests skipped, 4 existing warnings. Verified locally on Python 3.13.5 for the correctness backport.
+- **Tests:** 635 passing offline tests, including 133 correctness regression cases; 11 live-account tests skipped, 4 existing warnings. Verified locally on Python 3.13.5 for the correctness backport.
 - **Tools:** 26 typed tools returning Pydantic models (structured output).
 - **Resources:** 3 static resources + 2 parameterized templates (`accounts://{account_id}/holdings|history`).
 - **Prompts:** 4 prompt templates with argument completions.

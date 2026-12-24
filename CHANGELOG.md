@@ -4,6 +4,8 @@
 
 ### Correctness backports
 
+- POSIX stdio now exits on SIGINT or SIGTERM even with a partial request and an open pipe. Adapted upstream shutdown handling through `e820cf4` for SDK 1. Four subprocess tests cover both signals, large fragmented UTF-8 input, and EOF including /dev/null.
+
 - Spending summaries fetch and aggregate every transaction page, fixing the silent 1,000-row cutoff without retaining the whole history in memory. Summaries, financial overviews, and spending patterns exclude transfers from income and expenses and report `transfers_excluded`.
 - Month/year inputs such as `2024-02`, `January 2024`, and `last year` now span the full period when used as both date bounds. A missing end date still defaults to today. Summary responses report the resolved ISO dates.
 - Forecasts select up to three recent complete months chronologically, excluding the current month, a partial first month, and a truncated page's oldest month. Category expense averages count only expense transactions. Analysis requests send ISO date strings, reject nonpositive lookbacks, and expose partial API failures and transaction-sample truncation.
@@ -12,7 +14,7 @@
 - All three spending analysis tools use the same account-name fallback: `displayName`, then `name`, then `Unknown`.
 - Amounts reject NaN and infinity. Transaction updates also reject zero, which the pinned client silently omits; a bad bulk item still rejects the entire batch before any write. Zero remains valid for creation, balances, budgets, and split legs.
 - Adapted from upstream `b9de388`, `c5c632b`, `c8bb3de`, `e7e006a`, `f0a25a0`, and the response validation in `d312f3f`. Retains MCP SDK 1, the existing client pin, all 26 tools, HTTP/session-only access, browser authentication, private logging, the write gate, and strict rule validation.
-- Added 129 offline regression cases and corrected older mock responses to match the pinned client's GraphQL envelopes. Local checks: 631 passed, 11 live-account tests skipped, 4 existing warnings on Python 3.13.5; lint, formatting, and type checks pass.
+- Added 133 offline regression cases and corrected older mock responses to match the pinned client's GraphQL envelopes. Local checks: 635 passed, 11 live-account tests skipped, 4 existing warnings on Python 3.13.5; lint, formatting, and type checks pass.
 
 ### Transaction rules
 

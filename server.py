@@ -29,6 +29,7 @@ from typing import Annotated, Any, Literal, ParamSpec, TypeVar
 
 import aiohttp
 import structlog
+from anyio import AsyncFile, BrokenResourceError
 from dateutil import parser as date_parser
 from dateutil.relativedelta import relativedelta
 from gql import gql
@@ -40,6 +41,7 @@ from gql.transport.exceptions import (
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.lowlevel.helper_types import ReadResourceContents
+from mcp.server.stdio import stdio_server
 from mcp.types import (
     Completion,
     CompletionArgument,
@@ -4368,6 +4370,81 @@ async def provision_session(output_dir: Path | None) -> int:
     return 0
 
 
+class _CancellableStdin(AsyncFile[str]):
+    """Keep SDK framing without blocking cancellation on a worker thread reading stdin."""
+
+    def __init__(self, reader: asyncio.StreamReader) -> None:
+        super().__init__(sys.stdin)
+        self._reader = reader
+
+    async def readline(self) -> str:
+        parts: list[bytes] = []
+        while True:
+            try:
+                parts.append(await self._reader.readuntil(b"\n"))
+                break
+            except asyncio.LimitOverrunError as exc:
+                # MCP messages can exceed StreamReader's default 64 KiB limit.
+                parts.append(await self._reader.readexactly(exc.consumed))
+            except asyncio.IncompleteReadError as exc:
+                parts.append(exc.partial)
+                break
+        return b"".join(parts).decode("utf-8", errors="replace")
+
+
+async def _serve_stdio() -> None:
+    # Only poll descriptors supported by the event loop. In particular, kqueue
+    # may never report EOF for /dev/null.
+    mode = os.fstat(sys.stdin.fileno()).st_mode
+    if sys.platform == "win32" or not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or sys.stdin.isatty()):
+        await mcp.run_stdio_async()
+        return
+
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    interrupted = False
+
+    def interrupt() -> None:
+        nonlocal interrupted
+        if not interrupted and task is not None:
+            interrupted = True
+            task.cancel()
+
+    fd = sys.stdin.fileno()
+    was_blocking = os.get_blocking(fd)
+    reader = asyncio.StreamReader()
+    transport: asyncio.BaseTransport | None = None
+    previous = {}
+    try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            handler = signal.getsignal(sig)
+            loop.add_signal_handler(sig, interrupt)
+            previous[sig] = handler
+        with os.fdopen(os.dup(fd), "rb", buffering=0) as pipe:
+            transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), pipe)
+            try:
+                server = mcp._mcp_server
+                async with stdio_server(stdin=_CancellableStdin(reader)) as (incoming, outgoing):
+                    await server.run(incoming, outgoing, server.create_initialization_options())
+            finally:
+                transport.close()
+    except asyncio.CancelledError:
+        if not interrupted:
+            raise
+    except Exception as exc:
+        # An in-flight frame may reach a closed AnyIO stream during shutdown.
+        # Propagate unrelated failures, including mixed exception groups.
+        split = getattr(exc, "split", None)
+        if not interrupted or split is None or split(BrokenResourceError)[1] is not None:
+            raise
+    finally:
+        for sig, handler in previous.items():
+            loop.remove_signal_handler(sig)
+            if handler is not None:
+                signal.signal(sig, handler)
+        os.set_blocking(fd, was_blocking)
+
+
 async def main(transport: Transport = "stdio") -> None:
     """Main entry point for the server.
 
@@ -4387,7 +4464,7 @@ async def main(transport: Transport = "stdio") -> None:
         return
 
     try:
-        await mcp.run_stdio_async()
+        await _serve_stdio()
     except (BrokenPipeError, ConnectionResetError):
         log.info("client_disconnected")
     except KeyboardInterrupt:
@@ -4443,15 +4520,6 @@ def run(argv: Sequence[str] | None = None) -> None:
     except ValueError as e:
         print(str(e), file=sys.stderr)
         sys.exit(2)
-
-    if transport == "stdio":
-
-        def signal_handler(signum: int, frame: Any) -> None:
-            log.info("signal_received", signum=signum)
-            # Let asyncio handle the shutdown
-
-        signal.signal(signal.SIGTERM, signal_handler)
-        signal.signal(signal.SIGINT, signal_handler)
 
     try:
         asyncio.run(main(transport))

@@ -33,7 +33,7 @@ Use generic, obviously-fake examples instead: "Main Credit Card", "Corner Deli",
 - **Session expired**: Delete `~/.monarch-mcp/session.pickle` or set `MONARCH_FORCE_LOGIN=true`
 - **JSON parse errors**: Fixed - all stdout output suppressed with `contextlib.redirect_stdout()`
 - **MCP protocol compliance**: All logging/warnings redirected to stderr, third-party lib output suppressed
-- **AsyncIO errors**: Fixed - uses `run_stdio_async()` in async context
+- **AsyncIO errors**: POSIX pipes and terminals use cancellable stdin with SDK framing. Windows and regular files use `run_stdio_async()`.
 - **SSL warnings**: Suppressed from gql.transport.aiohttp to prevent stdout contamination
 - **Date serialization errors**: Fixed - `build_date_filter()` returns ISO strings for JSON safety
 - **Broken pipe errors**: Fixed - comprehensive graceful shutdown and error recovery implemented
@@ -321,7 +321,7 @@ window before an MFA retry rather than replaying a code Monarch has already cons
 - **✅ Complete API Coverage**: All 14 Monarch Money API methods as tools
 
 #### Quality Metrics (Correctness backport, November 2026)
-- **631 passing offline tests**, 11 live-account tests skipped (4 existing warnings) on Python 3.13.5, including 129 new correctness regression cases and the existing privacy, HTTP, session, write-gate, and rule suites
+- **635 passing offline tests**, 11 live-account tests skipped (4 existing warnings) on Python 3.13.5, including 133 new correctness regression cases and the existing privacy, HTTP, session, write-gate, and rule suites
 - **26 tools** (all returning typed Pydantic models / structured output), 3 static resources + 2 resource templates, 4 prompts
 - **MyPy clean** under the repo's strict config (no `Any` at non-boundaries, no `as`)
 - **Security**: Proper session handling and MFA support
@@ -329,6 +329,8 @@ window before an MFA retry rather than replaying a code Monarch has already cons
 - **Usage analytics**: Real-time performance tracking and optimization suggestions
 
 #### Correctness backports
+
+- POSIX stdio now exits on SIGINT or SIGTERM even with a partial request and an open pipe. Adapted upstream shutdown handling through `e820cf4` for SDK 1. Four subprocess tests cover both signals, large fragmented UTF-8 input, and EOF including /dev/null.
 - Spending summaries aggregate all pages and exclude transfers. Overview and spending-pattern samples also exclude transfers and report truncation; category failures remain visible.
 - Month/year inputs cover full calendar periods when used as both bounds. Missing end dates still mean today. Forecasts use recent complete months and category averages count expenses only.
 - Core mutation responses distinguish confirmed rejections (plain `ValueError`, with scrubbed Monarch error text) from missing/malformed confirmations (`WriteOutcomeUnknownError`, with create/update-specific retry warnings, including bulk items). Zero-budget unsets accept an explicit null `budgetItem` without errors; missing payloads or records remain outcome-unknown. Null split lists become empty lists. The zero-budget response is tested offline but unverified live.
@@ -472,7 +474,7 @@ window before an MFA retry rather than replaying a code Monarch has already cons
 5. **Phase 5 (Intelligence)**: ML features, advanced analytics, financial insights
 6. **Phase 6 (Ecosystem)**: MCP extensions, developer tools, architectural improvements
 
-**Current Status** (November 2026 correctness backport): 631 offline tests pass and 11 live-account tests are skipped (4 existing warnings) on Python 3.13.5. The 26-tool fork retains its HTTP/session-only deployment, browser sign-in, private logging, write controls, and strict transaction-rule checks. Selected upstream fixes cover spending pagination, transfers, calendar dates, forecasting, mutation responses, and finite amounts; MCP SDK 2 migration and new upstream tools remain separate work.
+**Current Status** (December 2026 correctness backport): 635 offline tests pass and 11 live-account tests are skipped (4 existing warnings) on Python 3.13.5. The 26-tool fork retains its HTTP/session-only deployment, browser sign-in, private logging, write controls, and strict transaction-rule checks. Selected upstream fixes cover spending pagination, transfers, calendar dates, forecasting, mutation responses, and finite amounts; MCP SDK 2 migration and new upstream tools remain separate work.
 
 ## Upstream Library & Fork Landscape
 
